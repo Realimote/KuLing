@@ -1,0 +1,9 @@
+{
+  "id": "kuling",
+  "name": "KuLing",
+  "version": "0.1.0",
+  "minAppVersion": "1.11.4",
+  "description": "Ask, edit, and import course materials using your local Obsidian vault.",
+  "author": "KuLing",
+  "isDesktopOnly": false
+}

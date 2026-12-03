@@ -1,0 +1,105 @@
+.kuling {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.kuling-form,
+.kuling-field,
+.kuling-previews {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.kuling :is(textarea, input[type="text"], input[type="file"], select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kuling textarea {
+  resize: vertical;
+}
+
+.kuling :is(p, h3) {
+  margin: 0;
+}
+
+.kuling-actions,
+.kuling-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.kuling-inline {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.kuling-context,
+.kuling-status {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+}
+
+.kuling-status:empty,
+.kuling-issues:empty,
+.kuling-output:empty {
+  display: none;
+}
+
+.kuling-card,
+.kuling-inbox,
+.kuling-text {
+  padding: 0.65rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.kuling-card {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.kuling-inbox :is(label, .kuling-task),
+.kuling-issues p + p {
+  margin-top: 0.4rem;
+}
+
+.kuling .kuling-text {
+  margin: 0.5rem 0;
+  max-height: 40vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  background: var(--background-secondary);
+}
+
+.kuling .kuling-removal {
+  border-inline-start: 3px solid var(--text-error);
+}
+
+.kuling .kuling-addition {
+  border-inline-start: 3px solid var(--color-green);
+}
+
+.kuling-sources {
+  padding-inline-start: 1.1rem;
+  margin: 0.4rem 0 0;
+}
+
+.kuling .kuling-link {
+  height: auto;
+  padding: 0.25rem;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--link-color);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

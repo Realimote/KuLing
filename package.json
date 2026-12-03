@@ -1,0 +1,14 @@
+{
+  "name": "kuling-obsidian",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "check": "node node_modules/typescript/bin/tsc --noEmit",
+    "build": "npm run check && node build.mjs",
+    "test": "node --test --test-isolation=none tests/core.test.mjs"
+  },
+  "dependencies": { "fflate": "0.8.3" },
+  "devDependencies": { "esbuild": "0.28.1", "typescript": "6.0.3" }
+}
