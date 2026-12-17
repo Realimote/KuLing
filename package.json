@@ -1,12 +1,15 @@
 {
   "name": "kuling-obsidian",
-  "version": "0.1.0",
+  "version": "0.3.0",
+  "description": "KuLing for Obsidian — note-aware chat, reviewed edits and PDF/PPTX course imports",
+  "repository": { "type": "git", "url": "git+https://github.com/Realimote/KuLing.git" },
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.18.0" },
   "scripts": {
     "check": "node node_modules/typescript/bin/tsc --noEmit",
     "build": "npm run check && node build.mjs",
+    "package:source": "npm test && npm run build -- --source",
     "test": "node --test --test-isolation=none tests/core.test.mjs"
   },
   "dependencies": { "fflate": "0.8.3" },

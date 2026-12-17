@@ -6,7 +6,7 @@ import type { PendingDocument } from "./cloud-parse.ts";
 import { documentKind, maxDocumentBytes, parseDocument } from "./documents.ts";
 import { buildCatalog, draftImport, inboxFiles, knownHashes, occupiedPaths, planImport, writeImport } from "./importer.ts";
 import type { ImportCatalog, ImportDraft, ImportPlan } from "./importer.ts";
-import { parseKey, selectedModel } from "./settings.ts";
+import { parseKey, selectedModel } from "./model-settings.ts";
 
 interface Incoming {
   name: string;

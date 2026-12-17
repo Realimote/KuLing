@@ -8,9 +8,71 @@ class TFolder {
 class MarkdownView {
   getMode() { return "source"; }
 }
+class TestElement extends EventTarget {
+  children = [];
+  style = {};
+  attributes = {};
+  clientHeight = 640;
+  ownerDocument = { documentElement: { clientHeight: 800 } };
+  classList = { add() {}, toggle() {} };
+  createEl(tag, options = {}) {
+    const el = Object.assign(new TestElement(), { tag, ...options });
+    this.children.push(el);
+    return el;
+  }
+  createDiv(options) { return this.createEl("div", options); }
+  replaceChildren() { this.children = []; }
+  appendChild(child) { this.children.push(child); }
+  setAttribute(key, value) { this.attributes[key] = value; }
+  setPointerCapture() {}
+  focus() {}
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (child.tag === selector || child.cls === selector) return child;
+      const nested = child.querySelector(selector);
+      if (nested) return nested;
+    }
+  }
+}
+globalThis.ResizeObserver = class {
+  constructor(callback) { this.callback = callback; }
+  observe() {}
+  disconnect() {}
+};
 const host = {
   TFolder,
   MarkdownView,
+  Component: class {},
+  MarkdownRenderer: {
+    async render(app, markdown, body, path, owner) {
+      app.renders.push({ markdown, body, path, owner });
+      if (app.fail) throw new Error("render");
+      body.createEl("p", { text: markdown });
+    },
+  },
+  ItemView: class {
+    constructor(leaf) { this.app = leaf.app ?? { loadLocalStorage: () => null }; }
+    contentEl = new TestElement();
+    addChild(owner) { return owner; }
+    removeChild(owner) { owner.removed = true; }
+    async open() { await this.onOpen(); }
+    async close() { await this.onClose(); }
+  },
+  Modal: class {
+    constructor(app) { this.app = app; }
+    modalEl = new TestElement();
+    contentEl = new TestElement();
+    setTitle(title) { this.title = title; }
+    open() {
+      // Obsidian saves the window selection for focus restoration before onOpen.
+      this.selection = { range: null, focusEl: null };
+      this.onOpen();
+    }
+    close() { this.onClose(); }
+  },
+  FuzzySuggestModal: class {},
+  PluginSettingTab: class {},
+  setIcon() {},
   getFrontMatterInfo(raw) {
     const match = raw.match(/^---\n([\s\S]*?)\n---\n/);
     return { exists: Boolean(match), frontmatter: match?.[1] ?? "", contentStart: match?.[0].length ?? 0 };
@@ -19,7 +81,7 @@ const host = {
   stringifyYaml: JSON.stringify,
 };
 
-const files = ["markdown", "search", "library", "agent", "note-editor", "course-rules", "documents", "cloud-parse", "importer", "model"];
+const files = ["markdown", "search", "library", "agent", "conversations", "note-editor", "course-rules", "documents", "cloud-parse", "importer", "model", "model-settings", "chat-view", "ask-modal"];
 const { outputFiles } = await build({
   stdin: { contents: files.map((file) => `export * from "./src/${file}.ts";`).join("\n"), resolveDir: process.cwd() },
   bundle: true, format: "cjs", platform: "browser", external: ["obsidian"], write: false,
@@ -263,4 +325,283 @@ test("云端任务先保存再取结果，恢复时复用已有任务", async ()
   assert.deepEqual(await core.getCloudPages(job, "fake-key", signal), [{ number: 1, text: "" }, { number: 2, text: "第二张" }]);
   assert.equal(core.chatUrl("http://127.0.0.1:11434/v1/", "local"), "http://127.0.0.1:11434/v1/chat/completions");
   assert.throws(() => core.chatUrl("https://example.invalid/v1", "local"), /本机模式/);
+});
+
+function chatSetup() {
+  const { app } = appWithFiles({ "A/课程.md": "甲的选区", "B/课程.md": "乙的选区" });
+  const records = new Map();
+  app.loadLocalStorage = (key) => records.get(key);
+  app.saveLocalStorage = (key, value) => records.set(key, structuredClone(value));
+  const create = () => new core.ConversationStore(app, new core.VaultLibrary(app), () => {});
+  const [a, b] = app.vault.getMarkdownFiles();
+  const snapshot = (file) => ({ file, path: file.path, text: file.data, from: 0, to: file.data.length });
+  return { app, create, a, b, snapshot, records };
+}
+
+test("同名笔记并发问答、固定与跟随互不串话，追问只携带本页历史", async () => {
+  const { create, a, b, snapshot } = chatSetup();
+  const store = create();
+  const first = store.select(a);
+  const delayed = Promise.withResolvers();
+  const pending = store.send(first, "问题甲", () => ({ complete: () => delayed.promise }), snapshot(a));
+  first.draft = "甲草稿";
+  const second = store.select(b, true);
+  store.follow(a);
+  assert.equal(store.current, second);
+  const answer = (content) => () => ({ complete: async () => ({ role: "assistant", content }) });
+  await store.send(second, "问题乙", answer("乙答案"), snapshot(b));
+  delayed.resolve({ role: "assistant", content: "甲答案 [S1]" });
+  await pending;
+  assert.equal(store.current, second);
+  assert.equal(second.turns[0].answer, "乙答案");
+  assert.equal(first.turns[0].selection, a.data);
+  assert.equal(first.turns[0].sources[0].path, a.path);
+  assert.ok(first.turns[0].steps.includes("读取 · " + a.path));
+  store.select(b);
+  store.follow(a);
+  assert.equal(store.current, first);
+  assert.equal(first.draft, "甲草稿");
+  let history;
+  await store.send(first, "继续", () => ({ complete: async (messages) => {
+    history = messages.slice(1, -1);
+    return { role: "assistant", content: "更多" };
+  } }), snapshot(a));
+  assert.deepEqual(JSON.parse(history[0].content), { question: "问题甲", selection: a.data });
+  assert.equal(history[1].content.trim(), "甲答案");
+  assert.equal(history.length, 2);
+});
+
+test("关闭后迟到的回答无法覆盖重开的页面，保留、重命名和丢弃在重启后生效", async () => {
+  const { create, a, snapshot, records } = chatSetup();
+  const store = create();
+  const page = store.select(a);
+  const started = Promise.withResolvers();
+  const delayed = Promise.withResolvers();
+  await store.send(page, "首次", () => ({ complete: async () => ({ content: "保留的回答" }) }), snapshot(a));
+  const task = store.send(page, "请再解释", () => ({ complete: () => {
+    started.resolve();
+    return delayed.promise;
+  } }), snapshot(a));
+  await started.promise;
+  page.draft = "草稿";
+  store.close(page);
+  assert.equal(store.current, undefined);
+  store.retain(page, true);
+  assert.doesNotMatch(JSON.stringify([...records.values()]), /"editor"|"preview"|"running"|"file"/);
+  store.rename("A", "C");
+  a.path = "C/课程.md";
+  const next = create();
+  const reopened = next.select(a);
+  delayed.resolve({ content: "过期" });
+  await task;
+  assert.equal(reopened.turns[0].answer, "保留的回答");
+  assert.equal(reopened.turns[1].error, "已停止");
+  assert.equal(page.turns[1].answer, "");
+  assert.equal(reopened.draft, "草稿");
+  next.close(reopened);
+  next.retain(reopened, false);
+  assert.deepEqual(create().select(a).turns, []);
+});
+
+test("Obsidian 通过 open 挂载侧栏，关闭后还能重新打开", async () => {
+  const { create, a } = chatSetup();
+  const store = create();
+  store.select(a);
+  const view = new core.ChatView({}, store, { pickFile() {}, importFiles() {} });
+  for (let i = 0; i < 2; i++) {
+    await view.open();
+    assert.equal(view.contentEl.querySelector("kuling-context").textContent, a.path);
+    assert.ok(view.contentEl.querySelector("textarea"));
+    assert.ok(view.contentEl.querySelector("kuling-log"));
+    await view.close();
+    assert.equal(view.contentEl.children.length, 0);
+  }
+});
+
+test("提问浮窗展示原选区，取消不发送，填写提示词并提交只发送一次", async () => {
+  const { a } = chatSetup();
+  const sent = [];
+  const show = (selection) => {
+    const modal = new core.AskModal({ loadLocalStorage: () => null }, a, selection, async (question) => sent.push(question), () => {});
+    modal.open();
+    assert.deepEqual(modal.selection, { range: null, focusEl: null });
+    assert.ok(modal.contentEl.querySelector("textarea"));
+    assert.equal(modal.contentEl.querySelector("button").text, "取消");
+    assert.equal(modal.contentEl.querySelector("mod-cta").text, "提交");
+    return modal.contentEl;
+  };
+  const blank = show("");
+  assert.equal(blank.querySelector("kuling-context").text, a.path);
+  blank.querySelector("button").dispatchEvent(new Event("click"));
+  assert.equal(blank.children.length, 0);
+  const root = show("甲的选区");
+  assert.equal(root.querySelector("blockquote").text, "甲的选区");
+  const input = root.querySelector("textarea");
+  const submit = root.querySelector("mod-cta");
+  assert.equal(submit.disabled, true);
+  input.value = "  说明关键假设  ";
+  input.dispatchEvent(new Event("input"));
+  assert.deepEqual(sent, []);
+  assert.equal(submit.disabled, false);
+  submit.dispatchEvent(new Event("click"));
+  submit.dispatchEvent(new Event("click"));
+  await Promise.resolve();
+  assert.deepEqual(sent, ["说明关键假设"]);
+  assert.equal(root.children.length, 0);
+});
+
+test("模型回答按笔记路径渲染 Markdown，刷新时复用，切换与关闭时释放", async () => {
+  const { create, a, b } = chatSetup();
+  const store = create();
+  const app = { renders: [], loadLocalStorage: () => null };
+  const view = new core.ChatView({ app }, store, { pickFile() {}, importFiles() {} });
+  const answer = "## 示例\n\n**说明**\n\n- 项目\n\n$E=mc^2$\n\n~~~python\nprint(42)\n~~~";
+  const turn = { answer, question: "**提问**", mode: "ask", steps: [], sources: [] };
+  store.select(a).turns.push(turn);
+  await view.open();
+  const root = view.contentEl;
+  assert.equal(app.renders.length, 1);
+  assert.equal(app.renders[0].path, a.path);
+  assert.equal(app.renders[0].markdown, answer);
+  assert.equal(root.querySelector("kuling-question").children[0].text, turn.question);
+  assert.equal(root.querySelector("kuling-response").children[0], app.renders[0].body);
+  view.render();
+  assert.equal(app.renders.length, 1);
+  app.fail = true;
+  store.select(b).turns.push({ ...turn });
+  view.render();
+  await Promise.resolve();
+  assert.ok(app.renders[0].owner.removed);
+  assert.equal(app.renders[1].body.textContent, answer);
+  assert.equal(app.renders[1].path, b.path);
+  await view.close();
+  assert.ok(app.renders[1].owner.removed);
+});
+
+test("回答里的嵌入和插件代码以文字展示", () => {
+  const text = "![图片](https://example.org/p.png)\n![[笔记]]\n~~~dataviewjs\n1 + 2\n~~~";
+  assert.equal(core.answerMarkdown(text), "&#33;[图片](https://example.org/p.png)\n&#33;[[笔记]]\n~~~\n1 + 2\n~~~");
+});
+
+test("输入框支持拖动和键盘调高，重开还原，按钮无重复 title 提示", async () => {
+  const { a, create } = chatSetup();
+  const store = create();
+  store.select(a);
+  const prefs = new Map();
+  const app = { loadLocalStorage: (key) => prefs.get(key), saveLocalStorage: (key, value) => prefs.set(key, value) };
+  const view = new core.ChatView({ app }, store, { pickFile() {}, importFiles() {} });
+  await view.open();
+  const root = view.contentEl;
+  const buttons = (node) => {
+    if (node.tag === "button") {
+      assert.equal(node.attr?.title, undefined);
+      assert.equal(node.title, undefined);
+    }
+    node.children.forEach(buttons);
+  };
+  buttons(root);
+  const grip = root.querySelector("kuling-grip");
+  const input = root.querySelector("textarea");
+  const fire = (type, args) => grip.dispatchEvent(Object.assign(new Event(type), args));
+  fire("pointerdown", { button: 0, pointerId: 1, clientY: 400 });
+  fire("pointermove", { pointerId: 1, clientY: 320 });
+  fire("lostpointercapture", { pointerId: 1 });
+  assert.equal(input.style.height, "164px");
+  fire("keydown", { key: "ArrowUp" });
+  await view.close();
+  await view.open();
+  assert.equal(root.querySelector("textarea").style.height, "180px");
+  await view.close();
+});
+
+test("迁移旧设置并区分同名模型，按厂商使用独立密钥，删除当前厂商后不自动换服务", async () => {
+  const { app, records } = chatSetup();
+  const old = {
+    mode: "local", cloudModel: "shared", cloudEndpoint: "https://a.invalid/v1", cloudKey: "vendor-a",
+    localModel: "shared", localEndpoint: "http://localhost:11434/v1", parseKey: "parse",
+  };
+  records.set("kuling-settings", old);
+  app.secretStorage = { getSecret: (key) => "test-only-" + key };
+  assert.equal(core.activeChoice(app).provider.mode, "local");
+  assert.equal(core.parseKey(app), "test-only-parse");
+  const custom = {
+    id: "b", name: "服务 B", mode: "cloud", endpoint: "https://b.invalid/v1", keyId: "vendor-b",
+    models: core.modelIds(" shared,  long-id\nshared ， other "),
+  };
+  assert.deepEqual(custom.models, ["shared", "long-id", "other"]);
+  assert.throws(() => core.saveProvider(app, { ...custom, endpoint: "http://b.invalid" }), /HTTPS/);
+  assert.throws(() => core.saveProvider(app, { ...custom, models: [] }), /模型 ID/);
+  core.saveProvider(app, custom);
+  assert.equal(core.activeChoice(app).provider.mode, "local");
+  const choices = core.modelChoices(core.getSettings(app));
+  assert.equal(new Set(choices.map((entry) => entry.value)).size, 5);
+  const requests = [];
+  host.requestUrl = async (input) => {
+    requests.push([input.url, input.headers.Authorization, JSON.parse(input.body).model]);
+    return { status: 200, json: { choices: [{ message: { content: "完成" } }] } };
+  };
+  for (const choice of [choices[0], choices[1], choices[3]]) {
+    core.chooseModel(app, choice.value);
+    await core.selectedModel(app).complete([]);
+  }
+  assert.deepEqual(requests, [
+    ["https://a.invalid/v1/chat/completions", "Bearer test-only-vendor-a", "shared"],
+    ["http://localhost:11434/v1/chat/completions", undefined, "shared"],
+    ["https://b.invalid/v1/chat/completions", "Bearer test-only-vendor-b", "long-id"],
+  ]);
+  assert.equal(core.parseKey(app), "test-only-parse");
+  assert.doesNotMatch(JSON.stringify([...records.values()]), /test-only-/);
+  core.removeProvider(app, custom.id);
+  assert.equal(core.activeChoice(app), undefined);
+  assert.throws(() => core.selectedModel(app), /选择模型/);
+  assert.throws(() => core.chooseModel(app, choices[3].value), /重新选择/);
+});
+
+test("侧栏按钮按导入、操作、模型、发送排列，切换模型只影响新请求", async () => {
+  const { app, create, a } = chatSetup();
+  app.workspace.getActiveViewOfType = () => null;
+  app.workspace.getMostRecentLeaf = () => null;
+  core.saveProvider(app, { id: "lab", name: "实验室", endpoint: "http://localhost:8080/v1",
+    keyId: "", mode: "local", models: ["first", "second"] });
+  const requests = [];
+  host.requestUrl = async (input) => {
+    requests.push(JSON.parse(input.body).model);
+    return { status: 200, json: { choices: [{ message: { content: "ok" } }] } };
+  };
+  const store = create();
+  const page = store.select(a);
+  const view = new core.ChatView({ app }, store, { pickFile() {}, importFiles() {}, refresh: () => view.render() });
+  await view.open();
+  const controls = view.contentEl.querySelector("kuling-controls");
+  const [file, mode, model, send] = controls.children;
+  assert.deepEqual([file.attr["aria-label"], mode.attr["aria-label"], model.attr["aria-label"], send.text],
+    ["导入文件", "操作", "切换模型", "发送"]);
+  assert.deepEqual(mode.children.map((node) => node.text), ["问答", "插入至笔记", "改写选区或小节"]);
+  const pending = store.send(page, "问一", () => core.selectedModel(app));
+  model.value = model.children[0].children[1].attr.value;
+  model.dispatchEvent(new Event("change"));
+  assert.equal(core.activeChoice(app).model, "second");
+  await pending;
+  await store.send(page, "问二", () => core.selectedModel(app));
+  assert.deepEqual(requests, ["first", "second"]);
+  assert.deepEqual(page.turns.map((turn) => turn.modelLabel), ["实验室 · first", "实验室 · second"]);
+  await view.close();
+});
+
+test("浮窗可拖动和用键盘调高，独立记忆高度并保留侧栏偏好", () => {
+  const { app, a, records } = chatSetup();
+  records.set("kuling-composer-height", 156);
+  const modal = new core.AskModal(app, a, "选区", async () => {}, () => {});
+  modal.open();
+  const grip = modal.contentEl.querySelector("kuling-grip");
+  const fire = (type, args) => grip.dispatchEvent(Object.assign(new Event(type), args));
+  fire("pointerdown", { button: 0, pointerId: 1, clientY: 250 });
+  fire("pointermove", { pointerId: 1, clientY: 180 });
+  fire("lostpointercapture", { pointerId: 1 });
+  fire("keydown", { key: "ArrowDown" });
+  modal.close();
+  modal.open();
+  assert.equal(modal.contentEl.querySelector("textarea").style.height, "138px");
+  assert.equal(records.get("kuling-composer-height"), 156);
+  modal.close();
 });

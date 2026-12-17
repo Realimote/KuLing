@@ -1,3 +1,28 @@
+# Local dependencies and generated files
 node_modules/
 dist/
 *.tsbuildinfo
+*.bundle
+npm-debug.log*
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.npmrc
+.obsidian/
+.aws/
+.codex/
+.agents/
+*.pem
+*.key
+
+# Personal writing
+/库灵KuLing开发日记*.md
+/库灵 KuLing 开发日记*.md
+
+# Editors and system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

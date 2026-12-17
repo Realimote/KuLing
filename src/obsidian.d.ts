@@ -67,8 +67,27 @@ declare module "obsidian" {
   }
   export class WorkspaceLeaf {
     view: unknown;
+    getViewState(): { state?: Record<string, unknown> };
+    openFile(file: TFile, options?: { active?: boolean }): Promise<void>;
+  }
+  interface MenuItem {
+    setTitle(title: string): this;
+    setIcon(icon: string): this;
+    onClick(callback: () => void): this;
+  }
+  interface Menu {
+    addItem(callback: (item: MenuItem) => void): this;
   }
   export interface Workspace {
+    on(name: "file-menu", callback: (menu: Menu, file: TAbstractFile) => void): EventRef;
+    on(name: "editor-menu", callback: (menu: Menu, editor: Editor, info: { file: TFile | null }) => void): EventRef;
+    on(name: "file-open", callback: (file: TFile | null) => void): EventRef;
+    on(name: "active-leaf-change", callback: (leaf: WorkspaceLeaf | null) => void): EventRef;
+    on(name: "layout-change", callback: () => void): EventRef;
+    onLayoutReady(callback: () => void): void;
+    ensureSideLeaf(type: string, side: "right", options?: { reveal?: boolean }): Promise<WorkspaceLeaf>;
+    getLeaf(type: "tab"): WorkspaceLeaf;
+    getMostRecentLeaf(): WorkspaceLeaf | null;
     getActiveViewOfType(type: typeof MarkdownView): MarkdownView | null;
     getActiveFile(): TFile | null;
     getLeavesOfType(type: string): WorkspaceLeaf[];
@@ -85,6 +104,7 @@ declare module "obsidian" {
 
   export class Plugin {
     app: App;
+    registerView(type: string, factory: (leaf: WorkspaceLeaf) => ItemView): void;
     addCommand(command: {
       id: string;
       name: string;
@@ -95,15 +115,42 @@ declare module "obsidian" {
     addSettingTab(tab: PluginSettingTab): void;
     registerEvent(eventRef: EventRef): void;
   }
+  export class Component {
+    addChild<T extends Component>(child: T): T;
+    removeChild<T extends Component>(child: T): T;
+  }
+  export class MarkdownRenderer {
+    static render(app: App, markdown: string, el: HTMLElement, sourcePath: string, component: Component): Promise<void>;
+  }
+  export abstract class ItemView extends Component {
+    constructor(leaf: WorkspaceLeaf);
+    // The host calls these methods to mount and unmount the view. Never shadow them.
+    protected open(parent: HTMLElement): Promise<void>;
+    protected close(): Promise<void>;
+    app: App;
+    contentEl: HTMLElement;
+    abstract getViewType(): string;
+    abstract getDisplayText(): string;
+    onOpen(): Promise<void>;
+    onClose(): Promise<void>;
+  }
+  export function setIcon(el: HTMLElement, icon: string): void;
   export class Modal {
     constructor(app: App);
     app: App;
+    modalEl: HTMLElement;
     contentEl: HTMLElement;
     setTitle(title: string): this;
     open(): void;
     close(): void;
     onOpen(): void;
     onClose(): void;
+  }
+  export abstract class FuzzySuggestModal<T> extends Modal {
+    setPlaceholder(text: string): void;
+    abstract getItems(): T[];
+    abstract getItemText(item: T): string;
+    abstract onChooseItem(item: T): void;
   }
   export abstract class PluginSettingTab {
     constructor(app: App, plugin: Plugin);
@@ -114,7 +161,7 @@ declare module "obsidian" {
   export class SecretComponent {
     constructor(app: App, containerEl: HTMLElement);
     setValue(id: string): this;
-    onChange(callback: (id: string) => unknown): this;
+    onChange(callback: (id: string | null) => unknown): this;
   }
   export class Setting {
     constructor(containerEl: HTMLElement);

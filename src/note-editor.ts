@@ -8,24 +8,32 @@ export interface NoteSnapshot extends NoteContext {
   editor?: Editor;
 }
 
-export async function captureNote(app: App, file?: TFile | null, editor?: Editor): Promise<NoteSnapshot | undefined> {
-  const view = app.workspace.getActiveViewOfType(MarkdownView);
-  const target = file ?? view?.file ?? app.workspace.getActiveFile();
-  if (target?.extension.toLowerCase() !== "md") return undefined;
-  const source = editor ?? (view?.file === target && view.getMode() === "source" ? view.editor : undefined);
-  if (source) {
-    return {
-      path: target.path, file: target, editor: source, text: source.getValue(),
-      from: source.posToOffset(source.getCursor("from")), to: source.posToOffset(source.getCursor("to")),
-    };
-  }
-  const text = await app.vault.read(target);
-  return { path: target.path, file: target, text, from: text.length, to: text.length };
+export function editorSnapshot(file: TFile, editor: Editor): NoteSnapshot {
+  return {
+    path: file.path, file, editor, text: editor.getValue(),
+    from: editor.posToOffset(editor.getCursor("from")), to: editor.posToOffset(editor.getCursor("to")),
+  };
+}
+
+export function findEditor(app: App, file: TFile): Editor | undefined {
+  const workspace = app.workspace;
+  const views = [workspace.getActiveViewOfType(MarkdownView), workspace.getMostRecentLeaf()?.view,
+    ...workspace.getLeavesOfType("markdown").map((leaf) => leaf.view)];
+  const view = views.find((candidate): candidate is MarkdownView =>
+    candidate instanceof MarkdownView && candidate.file === file && candidate.getMode() === "source");
+  return view?.editor;
+}
+
+export async function captureNote(app: App, file: TFile): Promise<NoteSnapshot> {
+  const editor = findEditor(app, file);
+  if (editor) return editorSnapshot(file, editor);
+  const text = await app.vault.read(file);
+  return { path: file.path, file, text, from: text.length, to: text.length };
 }
 
 export async function applyNotePatch(app: App, snapshot: NoteSnapshot, patch: TextPatch): Promise<void> {
   const { vault, workspace } = app;
-  const conflict = () => new Error("预览后的笔记或编辑器已变化。请重新打开 KuLing 生成预览。");
+  const conflict = () => new Error("预览后的笔记或编辑器已变化。请重新生成预览。");
   const normalized = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   const currentFile = () => vault.getFileByPath(snapshot.path) === snapshot.file;
   const liveViews = () => workspace.getLeavesOfType("markdown").map((leaf) => leaf.view)

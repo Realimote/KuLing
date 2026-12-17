@@ -73,7 +73,7 @@ export async function requestJson(
 export class ChatModel {
   private url: string;
 
-  constructor(private config: ModelConfig) {
+  constructor(private config: ModelConfig, readonly label = config.model) {
     if (!config.model.trim()) throw new Error("请先在 KuLing 设置中填写模型名。");
     this.url = chatUrl(config.endpoint, config.mode);
   }
@@ -94,7 +94,7 @@ export class ChatModel {
     const choice = asRecord(Array.isArray(result.choices) ? result.choices[0] : undefined);
     if (choice.finish_reason === "length") throw new Error("模型输出达到长度上限，请缩小问题或选区。");
     const received = asRecord(choice.message);
-    const content = asString(received.content).trim();
+    const content = asString(received.content).replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, "").trim();
     const parsedCalls = Array.isArray(received.tool_calls) ? received.tool_calls : [];
     const toolCalls = parsedCalls.map((raw): ToolCall => {
       const call = asRecord(raw);

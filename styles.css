@@ -3,7 +3,6 @@
   gap: 0.65rem;
 }
 
-.kuling-form,
 .kuling-field,
 .kuling-previews {
   display: grid;
@@ -20,7 +19,7 @@
   resize: vertical;
 }
 
-.kuling :is(p, h3) {
+.kuling :is(p, h3):not(.kuling-answer *) {
   margin: 0;
 }
 
@@ -47,8 +46,7 @@
 }
 
 .kuling-status:empty,
-.kuling-issues:empty,
-.kuling-output:empty {
+.kuling-issues:empty {
   display: none;
 }
 
@@ -87,10 +85,6 @@
   border-inline-start: 3px solid var(--color-green);
 }
 
-.kuling-sources {
-  padding-inline-start: 1.1rem;
-  margin: 0.4rem 0 0;
-}
 
 .kuling .kuling-link {
   height: auto;
@@ -102,4 +96,378 @@
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.kuling.kuling-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: var(--size-4-3);
+  overflow: hidden;
+  gap: 0.5rem;
+}
+
+.kuling-bar, .kuling-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.kuling-bar {
+  justify-content: space-between;
+  flex: none;
+}
+
+.kuling-tabs {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+
+.kuling-chat .kuling-icon {
+  box-shadow: none;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.kuling-target {
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding-bottom: 0.35rem;
+}
+
+.kuling-target .kuling-context, .kuling-chat .kuling-tab {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.kuling-chat .kuling-tab {
+  display: block;
+  flex: none;
+  max-width: 12em;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: none;
+}
+
+.kuling-chat [aria-pressed="true"] {
+  background: var(--background-modifier-active-hover);
+  color: var(--text-accent);
+}
+
+.kuling-tab.is-working::before {
+  content: "● ";
+  color: var(--interactive-accent);
+}
+
+.kuling-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: var(--font-ui-medium);
+  line-height: 1.6;
+  padding-inline-end: 0.25rem;
+}
+
+.kuling-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  color: var(--text-muted);
+  margin-block: 3rem;
+}
+
+.kuling-turn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  margin-block: 0.6rem 1.4rem;
+}
+
+.kuling-question, .kuling-response {
+  min-width: 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--background-modifier-border);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.kuling-question, .kuling-answer.kuling-plain {
+  white-space: pre-wrap;
+}
+
+.kuling-question {
+  justify-self: end;
+  max-width: 92%;
+  background: color-mix(in srgb, var(--interactive-accent) 13%, var(--background-primary));
+  border-color: color-mix(in srgb, var(--interactive-accent) 30%, var(--background-modifier-border));
+  border-radius: var(--radius-l) var(--radius-l) var(--radius-s) var(--radius-l);
+}
+
+.kuling-response {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  background: var(--background-primary);
+  border-radius: var(--radius-l) var(--radius-l) var(--radius-l) var(--radius-s);
+}
+
+.kuling-answer {
+  min-width: 0;
+  overflow-x: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--line-height-normal);
+}
+
+.kuling-answer > :first-child {
+  margin-block-start: 0;
+}
+
+.kuling-answer > :last-child {
+  margin-block-end: 0;
+}
+
+.kuling-answer :is(pre, .math-block, .table-wrapper) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.kuling-answer pre {
+  white-space: pre;
+}
+
+.kuling-answer :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.kuling-selection {
+  margin: 0 0 0.4rem;
+  max-height: 8rem;
+  overflow: auto;
+  padding-inline-start: 0.6rem;
+  border-inline-start: 2px solid var(--interactive-accent);
+  color: var(--text-muted);
+}
+
+.kuling-steps, .kuling-chat .kuling-link {
+  font-size: var(--font-ui-small);
+}
+
+.kuling-steps {
+  color: var(--text-muted);
+}
+
+.kuling-steps summary {
+  cursor: pointer;
+}
+
+.kuling-steps ol {
+  margin-block: 0.35rem;
+  padding-inline-start: 1.5rem;
+}
+
+.kuling-chat .kuling-link {
+  display: block;
+  max-width: 100%;
+}
+
+.kuling-problem, .kuling-chat .kuling-status {
+  color: var(--text-error);
+}
+
+.kuling-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+  gap: 0.4rem;
+  padding: 0 0.45rem 0.45rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+  background: var(--background-primary);
+}
+
+.kuling-composer:focus-within {
+  border-color: var(--interactive-accent);
+}
+
+.kuling-grip {
+  display: grid;
+  place-items: center;
+  height: 16px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.is-mobile .kuling-grip {
+  height: 26px;
+}
+
+.kuling-grip::after {
+  content: "";
+  width: 2.5rem;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--background-modifier-border-hover);
+}
+
+.kuling-grip:focus-visible::after {
+  background: var(--interactive-accent);
+}
+
+.kuling-composer textarea, .kuling-composer textarea:focus {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  min-height: 44px;
+  resize: none;
+  overflow-y: auto;
+}
+
+.kuling-chat .kuling-composer {
+  container-type: inline-size;
+}
+
+.kuling-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 0.85fr) minmax(0, 1.35fr) auto;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.kuling-controls :is(button, select) {
+  min-width: 0;
+  height: max(32px, var(--input-height));
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  line-height: 1.3;
+  border-radius: var(--radius-m);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.kuling-controls select.dropdown {
+  padding-inline: 0.45rem 1.3rem;
+  background-position: right 0.35rem center;
+  text-align: center;
+  text-align-last: center;
+}
+
+.kuling-controls .kuling-icon {
+  display: inline-flex;
+  gap: 0.3rem;
+  justify-content: center;
+  align-items: center;
+  padding-inline: 0.45rem;
+}
+
+.kuling-controls .kuling-send {
+  padding-inline: 0.75rem;
+  font-weight: var(--font-semibold);
+}
+
+.kuling-model-label {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+@container (max-width: 375px) {
+  .kuling-controls .kuling-icon span {
+    display: none;
+  }
+
+  .kuling-controls .kuling-send {
+    padding-inline: 0.55rem;
+  }
+}
+
+@container (max-width: 232px) {
+  .kuling-controls {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .kuling-controls .kuling-icon span {
+    display: inline;
+  }
+}
+
+.kuling-ask-modal .modal-header {
+  height: auto;
+  flex-shrink: 0;
+  padding-inline: 1.8rem;
+  justify-content: center;
+  text-align: center;
+}
+
+.kuling-ask-modal .modal-title {
+  width: 100%;
+  text-align: center;
+  font-size: 1.45rem;
+  font-weight: var(--font-semibold);
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+}
+
+.kuling-ask-modal .kuling-ask, .modal-content.kuling-provider {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.kuling-ask > .kuling-context:first-child {
+  text-align: center;
+  font-size: var(--font-ui-medium);
+  margin-bottom: 0.35rem;
+}
+
+.kuling-ask > strong, .kuling-provider strong {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.kuling-ask .kuling-actions, .kuling-provider .kuling-actions {
+  justify-content: flex-end;
+  padding-top: 0.35rem;
+}
+
+.kuling-ask .kuling-actions button, .kuling-provider .kuling-actions button {
+  min-width: 4.5rem;
+}
+
+.kuling-ask .kuling-model-label {
+  flex: 1 1 6rem;
+  margin-inline-end: auto;
+}
+
+.kuling-ask .kuling-selection {
+  max-height: min(28vh, 16rem);
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.kuling-provider .mod-warning {
+  margin-inline-end: auto;
+}
+
+.kuling-provider textarea {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  min-height: 5rem;
+  max-height: 30vh;
 }
