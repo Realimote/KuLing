@@ -71,7 +71,16 @@ const host = {
     close() { this.onClose(); }
   },
   FuzzySuggestModal: class {},
-  PluginSettingTab: class {},
+  PluginSettingTab: class {
+    constructor(app) { this.app = app; }
+    containerEl = new TestElement();
+  },
+  Setting: class {
+    setName() { return this; }
+    setDesc() { return this; }
+    addButton() { return this; }
+    addComponent() { return this; }
+  },
   setIcon() {},
   getFrontMatterInfo(raw) {
     const match = raw.match(/^---\n([\s\S]*?)\n---\n/);
@@ -81,7 +90,7 @@ const host = {
   stringifyYaml: JSON.stringify,
 };
 
-const files = ["markdown", "search", "library", "agent", "conversations", "note-editor", "course-rules", "documents", "cloud-parse", "importer", "model", "model-settings", "chat-view", "ask-modal"];
+const files = ["markdown", "search", "library", "agent", "conversations", "note-editor", "course-rules", "documents", "cloud-parse", "importer", "model", "model-settings", "provider-modal", "model-profile", "settings", "chat-view", "ask-modal"];
 const { outputFiles } = await build({
   stdin: { contents: files.map((file) => `export * from "./src/${file}.ts";`).join("\n"), resolveDir: process.cwd() },
   bundle: true, format: "cjs", platform: "browser", external: ["obsidian"], write: false,
@@ -181,6 +190,7 @@ test("模型可再读其他文件，引用与实际片段绑定", async () => {
     "课程/问题.md": "# 问题\n条件概率",
     "术语/独立性.md": "# 定义\n独立事件满足乘法关系。",
   });
+  app.metadataCache.resolvedLinks["课程/问题.md"] = { "术语/独立性.md": 1 };
   const library = new core.VaultLibrary(app);
   let calls = 0;
   const model = {
@@ -557,7 +567,7 @@ test("迁移旧设置并区分同名模型，按厂商使用独立密钥，删�
   assert.throws(() => core.chooseModel(app, choices[3].value), /重新选择/);
 });
 
-test("侧栏按钮按导入、操作、模型、发送排列，切换模型只影响新请求", async () => {
+test("侧栏与浮窗同步模型和独立思考强度，切换只影响新请求", async () => {
   const { app, create, a } = chatSetup();
   app.workspace.getActiveViewOfType = () => null;
   app.workspace.getMostRecentLeaf = () => null;
@@ -565,7 +575,7 @@ test("侧栏按钮按导入、操作、模型、发送排列，切换模型只�
     keyId: "", mode: "local", models: ["first", "second"] });
   const requests = [];
   host.requestUrl = async (input) => {
-    requests.push(JSON.parse(input.body).model);
+    requests.push(JSON.parse(input.body));
     return { status: 200, json: { choices: [{ message: { content: "ok" } }] } };
   };
   const store = create();
@@ -573,18 +583,33 @@ test("侧栏按钮按导入、操作、模型、发送排列，切换模型只�
   const view = new core.ChatView({ app }, store, { pickFile() {}, importFiles() {}, refresh: () => view.render() });
   await view.open();
   const controls = view.contentEl.querySelector("kuling-controls");
-  const [file, mode, model, send] = controls.children;
+  const [file, mode, model, effort, send] = controls.children;
   assert.deepEqual([file.attr["aria-label"], mode.attr["aria-label"], model.attr["aria-label"], send.text],
     ["导入文件", "操作", "切换模型", "发送"]);
   assert.deepEqual(mode.children.map((node) => node.text), ["问答", "插入至笔记", "改写选区或小节"]);
+  effort.value = "high";
+  effort.dispatchEvent(new Event("change"));
   const pending = store.send(page, "问一", () => core.selectedModel(app));
   model.value = model.children[0].children[1].attr.value;
   model.dispatchEvent(new Event("change"));
   assert.equal(core.activeChoice(app).model, "second");
+  assert.equal(effort.value, "");
+  const modal = new core.AskModal(app, a, "", async () => {}, () => {}, () => view.render());
+  modal.open();
+  const [pick, strength] = modal.contentEl.querySelector("kuling-model-row").children;
+  assert.equal(pick.value, model.value);
+  strength.value = "low";
+  strength.dispatchEvent(new Event("change"));
+  assert.equal(effort.value, "low");
   await pending;
   await store.send(page, "问二", () => core.selectedModel(app));
-  assert.deepEqual(requests, ["first", "second"]);
-  assert.deepEqual(page.turns.map((turn) => turn.modelLabel), ["实验室 · first", "实验室 · second"]);
+  assert.deepEqual(requests.map(r => [r.model, r.reasoning_effort]), [["first", "high"], ["second", "low"]]);
+  assert.deepEqual(page.turns.map((turn) => turn.modelLabel), ["实验室 · first · 思考：高", "实验室 · second · 思考：低"]);
+  pick.value = pick.children[0].children[0].attr.value;
+  pick.dispatchEvent(new Event("change"));
+  assert.equal(strength.value, "high");
+  assert.equal(effort.value, "high");
+  modal.close();
   await view.close();
 });
 
@@ -604,4 +629,154 @@ test("浮窗可拖动和用键盘调高，独立记忆高度并保留侧栏偏�
   assert.equal(modal.contentEl.querySelector("textarea").style.height, "138px");
   assert.equal(records.get("kuling-composer-height"), 156);
   modal.close();
+});
+
+test("图谱范围限制初始检索、工具调用和已有缓存，没有链接时只读当前笔记", async () => {
+  const { app } = appWithFiles({
+    "A.md": "当前", "B.md": "出链", "C.md": "反链", "D.md": "隐私资料", "E.md": "嵌入",
+  });
+  app.metadataCache.resolvedLinks = { "A.md": { "B.md": 1 }, "C.md": { "A.md": 1 }, "B.md": { "D.md": 1 } };
+  app.metadataCache.getFileCache = file => file.path === "A.md" ? { embeds: [{ link: "E#标题" }] } : null;
+  app.metadataCache.getFirstLinkpathDest = path => app.vault.getFileByPath(path + ".md");
+  const library = new core.VaultLibrary(app);
+  const active = { path: "A.md", text: "当前", from: 0, to: 0 };
+  const read = app.vault.cachedRead;
+  app.vault.cachedRead = file => {
+    assert.notEqual(file.path, "D.md");
+    return read(file);
+  };
+  await library.search("隐私资料", active);
+  app.vault.cachedRead = read;
+  assert.equal((await library.search("隐私资料"))[0].path, "D.md");
+  const model = { async complete(messages, tools) {
+    assert.ok(!tools.some(t => t.function.name === "list_folders"));
+    assert.doesNotMatch(messages[1].content, /隐私资料|D\.md/);
+    if (messages.length === 2) {
+      assert.deepEqual(JSON.parse(messages[1].content).sources.map(s => s.path).sort(), ["A.md","B.md","C.md","E.md"]);
+      return { role: "assistant", content: null, tool_calls: [
+        ["read_note", { path: "D.md" }], ["linked_notes", { path: "B.md" }], ["search_notes", { query: "隐私资料" }],
+      ].map(([name,args],i) => ({ id: String(i), type: "function", function: { name, arguments: JSON.stringify(args) } })) };
+    }
+    assert.ok(JSON.parse(messages[3].content).error);
+    assert.doesNotMatch(JSON.stringify(messages.slice(3)), /隐私资料|D\.md/);
+    return { role: "assistant", content: "完成" };
+  } };
+  await core.askVault(model, library, "解释", active);
+  app.metadataCache.resolvedLinks = {};
+  app.metadataCache.getFileCache = () => null;
+  assert.deepEqual(await library.search("隐私资料", active), []);
+});
+
+test("全局提示词与思考档位按请求生效，恢复默认时省略参数", async () => {
+  const { app } = appWithFiles();
+  let saved;
+  app.loadLocalStorage = () => saved;
+  app.saveLocalStorage = (_, data) => { saved = data; };
+  core.setGlobalPrompt(app, "简明回答");
+  core.saveProvider(app, { id: "a", name: "A", mode: "cloud", endpoint: "https://a.invalid", keyId: "", models: ["x"] });
+  core.setModelEffort(app, core.activeChoice(app).value, "high");
+  const bodies = [];
+  host.requestUrl = async input => {
+    bodies.push(JSON.parse(input.body));
+    return { status: 200, json: { choices: [{ message: { content: "完成" } }] } };
+  };
+  const messages = [{ role: "system", content: "保留引用" }];
+  const model = core.selectedModel(app);
+  await model.complete(messages);
+  await model.complete(messages);
+  assert.equal(bodies[1].messages[0].content, "简明回答\n\n保留引用");
+  assert.equal(bodies[1].reasoning_effort, "high");
+  core.setGlobalPrompt(app, "");
+  core.setModelEffort(app, core.activeChoice(app).value, "");
+  await core.selectedModel(app).complete(messages);
+  assert.ok(!("reasoning_effort" in bodies[2]));
+  assert.equal(bodies[2].messages[0].content, "保留引用");
+});
+
+test("旧档位迁移到已有模型，同名模型按厂商隔离，删除后不保留档位", () => {
+  const { app, records } = chatSetup();
+  const provider = { id: "a", name: "甲", endpoint: "https://a.invalid", mode: "cloud", keyId: "", models: ["x", "y"] };
+  records.set("kuling-settings", { providers: [provider], effort: "medium" });
+  const [x, y] = core.modelChoices(core.getSettings(app));
+  core.setModelEffort(app, x.value, "high");
+  core.saveProvider(app, { ...provider, id: "b", name: "乙", models: ["x"] });
+  const other = core.modelChoices(core.getSettings(app))[2];
+  const efforts = () => core.getSettings(app).efforts;
+  assert.equal(efforts()[other.value], undefined);
+  core.setModelEffort(app, other.value, "low");
+  assert.equal(efforts()[x.value], "high");
+  assert.equal(efforts()[y.value], "medium");
+  core.saveProvider(app, { ...provider, models: ["y"] });
+  core.saveProvider(app, provider);
+  assert.equal(efforts()[x.value], undefined);
+  assert.equal(efforts()[other.value], "low");
+  core.removeProvider(app, "b");
+  assert.deepEqual(efforts(), { [y.value]: "medium" });
+});
+
+test("提供商列表、展开模型、修改配置、取消与保存", () => {
+  const { app } = chatSetup();
+  const provider = { id: "a", name: "甲", endpoint: "https://a.invalid", mode: "cloud", keyId: "", models: ["x", "y"] };
+  core.saveProvider(app, provider);
+  const tab = new core.KuLingSettingsTab(app, {}, async () => {}, () => {});
+  tab.display();
+  assert.equal(tab.containerEl.querySelector("kuling-providers").children.length, 2);
+  const change = save => {
+    const modal = new core.ProviderModal(app, provider, () => {});
+    modal.open();
+    const root = modal.contentEl;
+    const card = root.querySelector("kuling-model-list").children[1];
+    const body = card.querySelector("kuling-editor");
+    assert.equal(body.hidden, true);
+    card.querySelector("kuling-expand").dispatchEvent(new Event("click"));
+    assert.equal(body.hidden, false);
+    const name = body.querySelector("input");
+    name.value = "第二个";
+    name.dispatchEvent(new Event("input"));
+    root.querySelector("kuling-actions").children[save ? 1 : 0].dispatchEvent(new Event("click"));
+  };
+  change(false);
+  assert.equal(core.modelChoices(core.getSettings(app))[1].name, "y");
+  change(true);
+  assert.equal(core.modelChoices(core.getSettings(app))[1].name, "第二个");
+  assert.equal(core.activeChoice(app).model, "x");
+});
+
+test("获取模型、档位映射、图片和 Responses 工具回传", async () => {
+  const { app } = chatSetup();
+  const item = core.profile("q", { name: "千问", images: true, context: "1M", output: "131K",
+    levels: [{ tier: "xhigh", value: "max" }] });
+  const provider = { id: "q", name: "甲", endpoint: "https://q.invalid/v1", mode: "cloud", keyId: "",
+    models: ["q"], profiles: [item], protocol: "responses" };
+  host.requestUrl = async input => {
+    assert.equal(input.url, "https://q.invalid/v1/models");
+    return { status: 200, json: { data: [{ id: "q" }] } };
+  };
+  assert.deepEqual(await core.availableModels(app, provider), ["q"]);
+  core.saveProvider(app, provider);
+  const key = core.activeChoice(app).value;
+  assert.throws(() => core.setModelEffort(app, key, "high"));
+  core.setModelEffort(app, key, "xhigh");
+  const model = core.selectedModel(app);
+  model.attachImage("data:image/png;base64,AA==");
+  const calls = [];
+  host.requestUrl = async input => {
+    assert.equal(input.url, "https://q.invalid/v1/responses");
+    calls.push(JSON.parse(input.body));
+    return { status: 200, json: { output: calls.length === 1
+      ? [{ type: "function_call", name: "read_note", call_id: "abc", arguments: "{}" }]
+      : [{ type: "message", content: [{ type: "output_text", text: "完成" }] }] } };
+  };
+  const messages = [{ role: "user", content: "问题" }];
+  const reply = await model.complete(messages);
+  assert.equal(reply.tool_calls[0].id, "abc");
+  messages.push(reply, { role: "tool", tool_call_id: "abc", content: "资料" });
+  assert.equal((await model.complete(messages)).content, "完成");
+  assert.equal(calls[1].input.at(-1).type, "function_call_output");
+  assert.equal(calls[0].input[0].content[1].type, "input_image");
+  assert.equal(calls[0].max_output_tokens, 131000);
+  assert.equal(calls[0].reasoning.effort, "max");
+  assert.equal(calls[0].model, "q");
+  assert.throws(() => core.tokens("NaN"));
+  assert.throws(() => core.checkProfile({ ...item, context: "12K" }));
 });

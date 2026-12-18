@@ -27,7 +27,7 @@ if (process.argv.includes("--source")) {
   // Keep private notes, settings and previous releases out of the source archive.
   const paths = [
     ".gitignore", "README.md", "CHANGELOG.md", "build.mjs", "manifest.json", "package.json",
-    "styles.css", "tsconfig.json", "docs/usage.md", "docs/development.md", "docs/github.md",
+    "styles.css", "tsconfig.json", "docs/usage.md", "docs/development.md",
   ];
   for (const [folder, suffix] of [["src", ".ts"], ["tests", ".test.mjs"]]) {
     const entries = await readdir(folder, { withFileTypes: true });

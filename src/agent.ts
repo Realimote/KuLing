@@ -40,7 +40,7 @@ function keepValidCitations(text: string, sources: Source[]): Answer {
 }
 
 export async function askVault(
-  model: Pick<ChatModel, "complete">,
+  model: Pick<ChatModel, "complete"> & { sourceBudget?: number },
   library: Library,
   question: string,
   active?: NoteContext,
@@ -51,7 +51,7 @@ export async function askVault(
   progress: (event: string) => void = () => {},
 ): Promise<Answer> {
   const sources: Source[] = [];
-  let remaining = 36000;
+  let remaining = Math.min(36000, model.sourceBudget ?? 36000);
   function cite(passage: Passage | null): Source | null {
     if (!passage?.text) return null;
     const existing = sources.find((entry) =>
@@ -65,14 +65,16 @@ export async function askVault(
   }
 
   signal?.throwIfAborted();
+  const links = active ? new Set(library.related(active.path)) : undefined;
+  const allowed = (path: string) => !links || path === active?.path || links.has(path);
   if (active) {
     progress(`读取 · ${active.path}`);
     cite(await library.read(active.path, { active }));
   }
   const selected = active?.text.slice(active.from, active.to) ?? "";
-  progress("搜索本地笔记和关联链接");
+  progress(links ? `检索当前笔记及 ${links.size} 篇直接关联笔记` : "搜索本地笔记");
   const query = selected ? selected.slice(0, 240) + " " + question : question;
-  for (const passage of (await library.search(query, active)).slice(0, 5)) cite(passage);
+  for (const passage of (await library.search(query, active, "", links)).slice(0, 5)) cite(passage);
   progress(`找到 ${sources.length} 段参考内容`);
   const replaceText = target && active ? active.text.slice(target.from, target.to) : "";
   if (replaceText.length > 16000) throw new Error("该小节太长，请缩小改写选区。");
@@ -80,7 +82,8 @@ export async function askVault(
     ? "生成用于替换目标的正文。只返回替换文字，保持原有语气与层级。不加外层代码围栏。"
     : mode === "insert" ? "生成可直接插入当前笔记的 Markdown 正文。不要加外层代码围栏。" : "直接回答问题，并简要说明关键依据、假设或公式。";
   const messages: Message[] = [
-    { role: "system", content: instructions + "\n" + editInstruction },
+    { role: "system", content: instructions + "\n" + editInstruction
+      + (links ? "\n仅可检索当前笔记及其直接出链和反链。可用 linked_notes 查看当前笔记的关联路径。" : "") },
   ];
   for (const turn of history.slice(-6)) {
     messages.push(
@@ -106,11 +109,15 @@ export async function askVault(
       return { error: "工具参数需要是 JSON 对象。" };
     }
     const path = asString(args.path);
+    if (links && (call.function.name === "list_folders" ||
+        (call.function.name === "read_note" || call.function.name === "linked_notes") && !allowed(path))) {
+      return { error: "仅可访问当前笔记及其直接关联笔记。" };
+    }
     switch (call.function.name) {
       case "search_notes": {
         const query = asString(args.query).slice(0, 300);
         progress(`检索 · ${query}`);
-        return { sources: (await library.search(query, active, asString(args.folder))).map(cite).filter(Boolean) };
+        return { sources: (await library.search(query, active, asString(args.folder), links)).map(cite).filter(Boolean) };
       }
       case "read_note": {
         progress(`查阅 · ${path}`);
@@ -120,7 +127,7 @@ export async function askVault(
       }
       case "linked_notes":
         progress(`检查双链 · ${path}`);
-        return { paths: library.related(path).slice(0, 35) };
+        return { paths: (links && path === active?.path ? [...links] : library.related(path).filter(allowed)).slice(0, 35) };
       case "list_folders":
         progress("查看笔记库目录");
         return { folders: library.folders(asString(args.prefix)).slice(0, 50) };
@@ -129,10 +136,11 @@ export async function askVault(
     }
   }
 
+  const tools = links ? searchTools.filter((tool) => tool.function.name !== "list_folders") : searchTools;
   for (let round = 0; round < 5; round++) {
     signal?.throwIfAborted();
     progress(round ? "结合补充资料生成回答" : "请求模型回答");
-    const response = await model.complete(messages, round < 4 ? searchTools : undefined);
+    const response = await model.complete(messages, round < 4 ? tools : undefined);
     signal?.throwIfAborted();
     if (!response.tool_calls?.length) return keepValidCitations(response.content ?? "", sources);
     if (round === 4) break;

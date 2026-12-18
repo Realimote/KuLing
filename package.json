@@ -1,6 +1,6 @@
 {
   "name": "kuling-obsidian",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "KuLing for Obsidian — note-aware chat, reviewed edits and PDF/PPTX course imports",
   "repository": { "type": "git", "url": "git+https://github.com/Realimote/KuLing.git" },
   "private": true,

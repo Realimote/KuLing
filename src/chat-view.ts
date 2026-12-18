@@ -1,3 +1,4 @@
+import { ModelControls } from "./model-controls.ts";
 import { Component, FuzzySuggestModal, ItemView, MarkdownRenderer, Modal, Notice, setIcon } from "obsidian";
 import type { App, TFile, WorkspaceLeaf } from "obsidian";
 import type { QuestionMode } from "./agent.ts";
@@ -5,7 +6,7 @@ import { errorText } from "./common.ts";
 import { ComposerResize, createGrip } from "./composer-resize.ts";
 import type { Conversation, ConversationStore, Turn } from "./conversations.ts";
 import { noteTarget } from "./markdown.ts";
-import { chooseModel, getSettings, modelChoices, selectedModel } from "./model-settings.ts";
+import { selectedModel } from "./model-settings.ts";
 
 export const chatType = "kuling-chat";
 
@@ -109,8 +110,7 @@ export class ChatView extends ItemView {
   private follow!: HTMLButtonElement;
   private log!: HTMLElement;
   private mode!: HTMLSelectElement;
-  private modelSelect!: HTMLSelectElement;
-  private modelOptions = "";
+  private models!: ModelControls;
   private input!: HTMLTextAreaElement;
   private send!: HTMLButtonElement;
   private status!: HTMLElement;
@@ -176,16 +176,7 @@ export class ChatView extends ItemView {
     for (const [value, text] of [["ask", "问答"], ["insert", "插入至笔记"], ["rewrite", "改写选区或小节"]]) {
       this.mode.createEl("option", { text, attr: { value } });
     }
-    this.modelSelect = controls.createEl("select", { cls: "kuling-model dropdown", attr: { "aria-label": "切换模型" } });
-    this.modelOptions = "";
-    this.modelSelect.addEventListener("change", () => {
-      try {
-        chooseModel(this.app, this.modelSelect.value);
-      } catch (error) {
-        new Notice(errorText(error));
-      }
-      this.actions.refresh();
-    });
+    this.models = new ModelControls(this.app, controls, () => this.actions.refresh());
     this.send = controls.createEl("button", { cls: "mod-cta kuling-send", text: "发送", attr: { type: "submit" } });
     this.input.addEventListener("input", () => {
       if (this.displayed) this.displayed.draft = this.input.value;
@@ -231,36 +222,6 @@ export class ChatView extends ItemView {
     this.input.focus();
   }
 
-  private refreshModels(): void {
-    const settings = getSettings(this.app);
-    const choices = modelChoices(settings);
-    const active = choices.find((choice) => choice.value === settings.active);
-    const signature = JSON.stringify([Boolean(active), choices.map(({ value, label }) => [value, label])]);
-    if (signature !== this.modelOptions) {
-      this.modelOptions = signature;
-      this.modelSelect.replaceChildren();
-      if (!active) {
-        const option = this.modelSelect.createEl("option", { text: choices.length ? "选择模型" : "未配置模型", attr: { value: "" } });
-        option.disabled = true;
-      }
-      const counts = new Map<string, number>();
-      for (const { model } of choices) counts.set(model, (counts.get(model) ?? 0) + 1);
-      const groups = new Map<string, HTMLOptGroupElement>();
-      for (const { provider, model, value } of choices) {
-        let group = groups.get(provider.id);
-        if (!group) {
-          group = this.modelSelect.createEl("optgroup", { attr: { label: provider.name } });
-          groups.set(provider.id, group);
-        }
-        const text = counts.get(model) === 1 ? model : model + " · " + provider.name;
-        group.createEl("option", { text, attr: { value } });
-      }
-    }
-    this.modelSelect.value = active?.value ?? "";
-    this.modelSelect.disabled = !choices.length;
-    this.modelSelect.setAttribute("aria-label", active ? "切换模型 · " + active.label : "在 KuLing 设置中添加厂商并选择模型");
-  }
-
   render(): void {
     if (!this.chatMounted) return;
     const page = this.store.current;
@@ -299,7 +260,7 @@ export class ChatView extends ItemView {
     this.follow.disabled = !page?.file;
     this.mode.disabled = !page?.file;
     this.mode.value = page?.mode ?? "ask";
-    this.refreshModels();
+    this.models.refresh();
     if (switched) this.input.value = page?.draft ?? "";
     this.send.textContent = page?.running ? "停止" : "发送";
     this.send.disabled = !page || page.applying;

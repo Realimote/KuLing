@@ -36,9 +36,13 @@ export class VaultLibrary {
       .join("\n");
   }
 
-  private async update(): Promise<void> {
+  private async update(paths?: ReadonlySet<string>): Promise<void> {
     const present = new Set<string>();
-    for (const [index, file] of this.app.vault.getMarkdownFiles().entries()) {
+    const files = paths
+      ? Array.from(paths, (path) => this.app.vault.getFileByPath(path))
+      : this.app.vault.getMarkdownFiles();
+    for (const [index, file] of files.entries()) {
+      if (!file || file.extension.toLowerCase() !== "md") continue;
       const path = file.path;
       present.add(path);
       const { mtime: modified, size } = file.stat;
@@ -51,18 +55,28 @@ export class VaultLibrary {
       }
       if (index % 24 === 23) await delay(0);
     }
-    for (const path of this.cache.keys()) {
+    for (const path of paths ?? this.cache.keys()) {
       if (!present.has(path)) this.cache.delete(path);
     }
   }
 
-  async search(query: string, active?: NoteContext, folder = ""): Promise<Passage[]> {
-    this.indexing ??= this.update().finally(() => { this.indexing = undefined; });
-    await this.indexing;
-    const related = active ? new Set(this.related(active.path)) : new Set<string>();
-    const notes = Array.from(this.cache.values(), ({ note }) => note).filter((note) => note.path !== active?.path);
+  async search(
+    query: string, active?: NoteContext, folder = "",
+    links = active ? new Set(this.related(active.path)) : undefined,
+  ): Promise<Passage[]> {
+    if (links) {
+      await this.update(links);
+    } else {
+      this.indexing ??= this.update().finally(() => { this.indexing = undefined; });
+      await this.indexing;
+    }
+    const notes: IndexedNote[] = [];
+    for (const path of links ?? this.cache.keys()) {
+      const entry = this.cache.get(path);
+      if (entry && path !== active?.path) notes.push(entry.note);
+    }
     if (active) notes.push(indexNote(active.path, active.text));
-    return rankNotes(notes, query, related, 7, folder);
+    return rankNotes(notes, query, links ?? new Set<string>(), 7, folder);
   }
 
   async read(path: string, options: { heading?: string; offset?: number; active?: NoteContext } = {}): Promise<Passage | null> {

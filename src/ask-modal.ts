@@ -2,19 +2,21 @@ import { Modal } from "obsidian";
 import type { App, TFile } from "obsidian";
 import { errorText } from "./common.ts";
 import { ComposerResize, createGrip } from "./composer-resize.ts";
-import { activeChoice } from "./model-settings.ts";
+import { ModelControls } from "./model-controls.ts";
 
 export class AskModal extends Modal {
   // Modal.open() owns "selection" and uses it to restore focus on close.
   readonly #selectedText: string;
+  models?: ModelControls;
   #resize?: ComposerResize;
 
   constructor(
     app: App,
     private file: TFile,
     selectedText: string,
-    private sendQuestion: (question: string) => Promise<void>,
+    private sendQuestion: (question: string, image?: File) => Promise<void>,
     private closed: () => void,
+    private changed: () => void = () => {},
   ) {
     super(app);
     this.#selectedText = selectedText;
@@ -48,9 +50,10 @@ export class AskModal extends Modal {
     // The modal grows with its input. Limit against the viewport to avoid a resize loop.
     this.#resize = new ComposerResize(this.app, root.ownerDocument.documentElement, grip, input, true);
     const error = root.createDiv({ cls: "kuling-status kuling-problem", attr: { role: "alert" } });
+    this.models = new ModelControls(this.app, root.createDiv({ cls: "kuling-model-row" }), this.changed, true);
+    const image = root.createEl("input", { attr: { type: "file", accept: "image/png,image/jpeg,image/webp", "aria-label": "附加图片（可选）" } });
+    this.models.bindImage(image);
     const buttons = root.createDiv({ cls: "kuling-actions" });
-    const model = activeChoice(this.app);
-    if (model) buttons.createEl("span", { cls: "kuling-model-label", text: model.label });
     const cancel = buttons.createEl("button", { text: "取消", attr: { type: "button" } });
     const submit = buttons.createEl("button", { text: "提交", cls: "mod-cta", attr: { type: "button" } });
     submit.disabled = true;
@@ -62,7 +65,7 @@ export class AskModal extends Modal {
       submit.disabled = cancel.disabled = input.disabled = true;
       error.textContent = "";
       try {
-        await this.sendQuestion(question);
+        await this.sendQuestion(question, image.hidden ? undefined : image.files?.[0]);
         this.close();
       } catch (cause) {
         error.textContent = errorText(cause);
@@ -76,6 +79,7 @@ export class AskModal extends Modal {
   onClose(): void {
     this.#resize?.disconnect();
     this.#resize = undefined;
+    this.models = undefined;
     this.contentEl.replaceChildren();
     this.closed();
   }

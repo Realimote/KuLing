@@ -120,6 +120,7 @@ export default class KuLing extends Plugin {
   }
 
   private renderChats(): void {
+    this.askModal?.models?.refresh();
     for (const leaf of this.app.workspace.getLeavesOfType(chatType)) {
       if (leaf.view instanceof ChatView) leaf.view.render();
     }
@@ -128,13 +129,24 @@ export default class KuLing extends Plugin {
   private ask(file: TFile, snapshot?: NoteSnapshot): void {
     if (this.unloaded || this.askModal) return;
     const selection = snapshot?.text.slice(snapshot.from, snapshot.to) ?? "";
-    const modal = new AskModal(this.app, file, selection, async (question) => {
+    const modal = new AskModal(this.app, file, selection, async (question, image) => {
       if (this.app.vault.getFileByPath(file.path) !== file || (snapshot && snapshot.path !== file.path)) {
         throw new Error("笔记已移动或删除，请重新选择笔记。");
       }
       const page = this.store.pages.get(file);
       if (page?.running || page?.applying) throw new Error("这篇笔记的任务仍在进行，请稍后再提交。");
       const model = selectedModel(this.app);
+      if (image) {
+        if (!["image/png", "image/jpeg", "image/webp"].includes(image.type) || image.size > 8 * 1024 * 1024) {
+          throw new Error("请选择不超过 8 MB 的 PNG、JPEG 或 WebP 图片。");
+        }
+        model.attachImage(await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("无法读取图片。"));
+          reader.readAsDataURL(image);
+        }));
+      }
       if (!this.openFiles().has(file)) {
         await this.app.workspace.getLeaf("tab").openFile(file, { active: false });
       }
@@ -146,7 +158,7 @@ export default class KuLing extends Plugin {
       if (this.unloaded || this.askModal !== modal) return;
       if (this.store.pages.get(file) !== target) throw new Error("笔记已关闭，请重新打开后提问。");
       void this.store.send(target, question, () => model, note, "ask");
-    }, () => { this.askModal = undefined; });
+    }, () => { this.askModal = undefined; }, () => this.renderChats());
     this.askModal = modal;
     modal.open();
   }

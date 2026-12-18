@@ -335,7 +335,7 @@
 
 .kuling-controls {
   display: grid;
-  grid-template-columns: auto minmax(0, 0.85fr) minmax(0, 1.35fr) auto;
+  grid-template-columns: auto minmax(5rem, 0.8fr) minmax(0, 1.5fr) auto auto;
   align-items: center;
   gap: 0.3rem;
 }
@@ -379,7 +379,7 @@
   line-height: 1.4;
 }
 
-@container (max-width: 375px) {
+@container (max-width: 490px) {
   .kuling-controls .kuling-icon span {
     display: none;
   }
@@ -389,13 +389,19 @@
   }
 }
 
-@container (max-width: 232px) {
+@container (max-width: 410px) {
   .kuling-controls {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
-  .kuling-controls .kuling-icon span {
-    display: inline;
+  .kuling-controls .kuling-model {
+    grid-column: 1 / 3;
+    grid-row: 1;
+  }
+
+  .kuling-controls .kuling-effort {
+    grid-column: 3;
+    grid-row: 1;
   }
 }
 
@@ -443,9 +449,31 @@
   min-width: 4.5rem;
 }
 
-.kuling-ask .kuling-model-label {
-  flex: 1 1 6rem;
-  margin-inline-end: auto;
+.kuling-model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.kuling-model-row select.dropdown {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.kuling .kuling-effort.dropdown {
+  width: auto;
+}
+
+.kuling-settings .kuling-field {
+  margin-block: 1.5rem;
+}
+
+.kuling-settings textarea {
+  width: 100%;
+  min-height: 6rem;
+  resize: vertical;
 }
 
 .kuling-ask .kuling-selection {
@@ -461,13 +489,200 @@
   -webkit-user-select: text;
 }
 
-.kuling-provider .mod-warning {
-  margin-inline-end: auto;
+.kuling-providers, .kuling-model-list, .kuling-editor, .kuling-provider details[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
 }
 
-.kuling-provider textarea {
-  font-family: var(--font-monospace);
+.kuling-providers {
+  margin: 1.2rem 0;
+}
+
+.kuling-line, .kuling-check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.kuling-provider-card, .kuling-model-card, button.kuling-add-provider {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 16px;
+  background: transparent;
+  box-shadow: none;
+  padding: 0.9rem 1rem;
+  overflow-wrap: anywhere;
+}
+
+.kuling-provider-card > button:first-of-type,
+.kuling-line > button:last-child:not(.kuling-trash, .kuling-delete) {
+  margin-inline-start: auto;
+}
+
+.kuling-badge, .kuling-expand small, .kuling-provider .kuling-field > span {
+  color: var(--text-muted);
   font-size: var(--font-ui-small);
-  min-height: 5rem;
-  max-height: 30vh;
+}
+
+.kuling-badge {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  padding: 0.05rem 0.4rem;
+}
+
+.kuling-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  background: var(--color-green);
+  border-radius: 50%;
+}
+
+button.kuling-add-provider {
+  border-style: dashed;
+  height: auto;
+  margin-top: 0.6rem;
+  width: 100%;
+}
+
+button:is(.kuling-delete, .kuling-link, .kuling-expand, .kuling-trash) {
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 0.3rem;
+}
+
+button.kuling-delete, button.kuling-trash:hover {
+  color: var(--text-error);
+}
+
+.kuling-provider-modal {
+  width: min(760px, 95vw);
+}
+
+.kuling-provider {
+  container-type: inline-size;
+  --input-height: 2.4rem;
+}
+
+.kuling-provider [hidden], .kuling-ask input[hidden], .kuling-provider .kuling-line:empty {
+  display: none;
+}
+
+.kuling-provider > .kuling-line:first-child {
+  justify-content: space-between;
+}
+
+.kuling-provider .kuling-section {
+  border-top: 1px solid var(--background-modifier-border);
+  padding-block: 1rem 0.25rem;
+}
+
+.kuling-provider summary {
+  cursor: pointer;
+  font-weight: var(--font-medium);
+}
+
+.kuling-model-list:not(:empty) {
+  margin-block: 0.3rem 1rem;
+}
+
+.kuling-model-card {
+  padding: 0.5rem 0.85rem;
+}
+
+button.kuling-expand {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 0.6rem;
+}
+
+.kuling-expand > :not(:last-child) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kuling-expand > :last-child {
+  margin-inline-start: auto;
+}
+
+button.kuling-reset {
+  text-decoration: underline;
+  color: var(--text-muted);
+}
+
+.kuling-editor {
+  padding-block: 0.6rem;
+}
+
+.kuling-pair, .kuling-level {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.kuling-level {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  margin-bottom: 0.5rem;
+}
+
+.kuling-level:not(:first-child) .kuling-field > span {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.kuling-provider .kuling-field {
+  min-width: 0;
+  flex: 1;
+}
+
+.kuling-provider .kuling-switch {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+}
+
+.kuling-switch input[type="checkbox"] {
+  width: 2.4rem;
+  height: 1.35rem;
+  border-radius: 2rem;
+  background: var(--background-modifier-border-hover);
+  appearance: none;
+  position: relative;
+}
+
+.kuling-switch input[type="checkbox"]:checked {
+  background: var(--interactive-accent);
+}
+
+.kuling-switch input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  inset: 0.15rem auto auto 0.15rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: white;
+  mask: none;
+}
+
+.kuling-switch input[type="checkbox"]:checked::after {
+  left: auto;
+  right: 0.15rem;
+}
+
+.kuling-provider-footer {
+  position: sticky;
+  bottom: 0;
+  padding-block: 0.8rem;
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--modal-background, var(--background-primary));
+  z-index: 1;
+}
+
+@container (max-width: 410px) {
+  .kuling-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
